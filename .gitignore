@@ -3,6 +3,10 @@ __pycache__/
 *.pyc
 library/
 .tmp/
+bin/
+build/
+dist/
+release/
 .env
 .DS_Store
 *.egg-info/

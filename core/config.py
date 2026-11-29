@@ -2,11 +2,29 @@
 
 import os
 import shutil
+import sys
 from pathlib import Path
 
-APP_DIR = Path(__file__).resolve().parent.parent
-LIBRARY_DIR = APP_DIR / "library"
-TEMP_DIR = APP_DIR / ".tmp"
+IS_FROZEN = getattr(sys, "frozen", False)
+BUNDLE_DIR = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent.parent))
+APP_DIR = Path(sys.executable).resolve().parent if IS_FROZEN else Path(__file__).resolve().parent.parent
+
+
+def _get_writable_data_dir() -> Path:
+    """Use user data dir when installed as .exe/.app; project folder when run from source."""
+    if not IS_FROZEN:
+        return APP_DIR
+    if sys.platform == "win32":
+        base = Path(os.environ.get("LOCALAPPDATA", Path.home() / "AppData" / "Local"))
+        return base / "VideoSummarizer"
+    if sys.platform == "darwin":
+        return Path.home() / "Library" / "Application Support" / "VideoSummarizer"
+    return Path.home() / ".local" / "share" / "VideoSummarizer"
+
+
+DATA_DIR = _get_writable_data_dir()
+LIBRARY_DIR = DATA_DIR / "library"
+TEMP_DIR = DATA_DIR / ".tmp"
 
 SUPPORTED_VIDEO_EXTS = {".mp4", ".mkv", ".mov", ".avi", ".webm"}
 SUPPORTED_AUDIO_EXTS = {".mp3", ".m4a", ".wav"}
@@ -40,15 +58,27 @@ def ensure_dirs() -> None:
     TEMP_DIR.mkdir(parents=True, exist_ok=True)
 
 
+def _prepend_bundled_bin_to_path() -> None:
+    """Ensure bundled ffmpeg/ffprobe inside PyInstaller bin/ are discoverable on PATH."""
+    for candidate in (BUNDLE_DIR / "bin", APP_DIR / "bin"):
+        if candidate.is_dir():
+            cur_path = os.environ.get("PATH", "")
+            if str(candidate) not in cur_path:
+                os.environ["PATH"] = str(candidate) + os.pathsep + cur_path
+
+
+_prepend_bundled_bin_to_path()
+
+
 def check_ffmpeg() -> tuple[bool, str]:
     """Return (is_installed, path_or_install_help)."""
     ffmpeg_path = shutil.which("ffmpeg")
     if ffmpeg_path:
         return True, ffmpeg_path
+    install_cmd = "brew install ffmpeg" if sys.platform == "darwin" else "winget install Gyan.FFmpeg"
     return (
         False,
         "FFmpeg was not found on your PATH.\n"
-        "Install it in PowerShell or Command Prompt with:\n"
-        "  winget install Gyan.FFmpeg\n"
+        f"Install it with:\n  {install_cmd}\n"
         "Then restart Video Summarizer.",
     )
