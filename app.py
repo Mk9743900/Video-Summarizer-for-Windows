@@ -64,6 +64,7 @@ from core.windows_integration import (
     is_context_menu_installed,
     remove_context_menu,
 )
+from floating_widget import FloatingIcon, QuickPopup
 
 DARK_QSS = """
 QMainWindow, QWidget {
@@ -287,6 +288,11 @@ class VideoSummarizerWindow(QMainWindow):
         self.explorer_btn = QPushButton("Explorer Right-Click")
         self.explorer_btn.clicked.connect(self._toggle_explorer_menu)
         header_row.addWidget(self.explorer_btn)
+
+        self.float_btn = QPushButton("Float Widget")
+        self.float_btn.setToolTip("Minimize to an always-on-top floating icon (or Mac notch pill)")
+        self.float_btn.clicked.connect(self._enter_float_mode)
+        header_row.addWidget(self.float_btn)
         main_layout.addLayout(header_row)
 
         # FFmpeg warning banner (hidden if installed)
@@ -833,13 +839,58 @@ class VideoSummarizerWindow(QMainWindow):
         self.tabs.setCurrentIndex(2)
         self.status_lbl.setText(f"Opened from library: {self.current_title}")
 
+    def _ensure_floating_widgets(self):
+        if not hasattr(self, "floating_icon"):
+            self.floating_icon = FloatingIcon(notch_mode=(sys.platform == "darwin"))
+            self.quick_popup = QuickPopup()
+            self.floating_icon.clicked.connect(self._toggle_quick_popup)
+            self.floating_icon.openFullRequested.connect(self._restore_from_float)
+            self.floating_icon.quitRequested.connect(QApplication.quit)
+            self.quick_popup.openFullRequested.connect(self._restore_from_float)
+            self.quick_popup.summarizeRequested.connect(self._quick_summarize)
+
+    def _enter_float_mode(self):
+        self._ensure_floating_widgets()
+        self.hide()
+        self.floating_icon.show()
+        self.floating_icon.raise_()
+
+    def _restore_from_float(self):
+        if hasattr(self, "quick_popup"):
+            self.quick_popup.hide()
+        if hasattr(self, "floating_icon"):
+            self.floating_icon.hide()
+        self.showNormal()
+        self.raise_()
+        self.activateWindow()
+
+    def _toggle_quick_popup(self):
+        self._ensure_floating_widgets()
+        if self.quick_popup.isVisible():
+            self.quick_popup.hide()
+        else:
+            self.quick_popup.show_near(self.floating_icon)
+
+    def _quick_summarize(self, source: str, brain: str, visual: bool):
+        self._restore_from_float()
+        self.source_input.setText(source)
+        self.current_visual_mode = visual
+        self._run_summarize(brain)
+
 
 def main():
     app = QApplication(sys.argv)
     app.setStyleSheet(DARK_QSS)
-    initial = sys.argv[1] if len(sys.argv) > 1 else None
+    args = sys.argv[1:]
+    start_floating = "--float" in args
+    non_flags = [a for a in args if not a.startswith("--")]
+    initial = non_flags[0] if non_flags else None
+
     win = VideoSummarizerWindow(initial_source=initial)
-    win.show()
+    if start_floating:
+        win._enter_float_mode()
+    else:
+        win.show()
     sys.exit(app.exec())
 
 
